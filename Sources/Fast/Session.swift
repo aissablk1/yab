@@ -653,6 +653,39 @@ enum Session {
         }
     }
 
+    /// The pages of a window's Small Windows (LinkWindow), outside its
+    /// rows: one file for the window, beside its rows.
+    static func smallWindowsFile(window: UUID?) -> URL {
+        Store.file(window.map { "small-windows-\($0.uuidString).json" } ?? "small-windows.json")
+    }
+
+    /// Those pages, written in the queue with the rows: on disk with them
+    /// on the way out (`land`), a moment after them otherwise.
+    static func writeSmallWindows(_ tabs: [Entry], window: UUID?, now: Bool) {
+        let file = smallWindowsFile(window: window), shape = Shape(tabs: tabs, active: 0)
+        let put = {
+            // None open: no file, rather than one for every window.
+            guard !tabs.isEmpty else { try? FileManager.default.removeItem(at: file); return }
+            guard let data = try? JSONEncoder().encode(shape) else { return }
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: file, options: .atomic)
+        }
+        if waits(now: now, main: Thread.isMainThread, landing: landing) { writes.sync(execute: put) } else { writes.async(execute: put) }
+    }
+
+    /// The pages left in Small Windows when the app last stopped, a crash
+    /// or a quit, read once as the window comes back.
+    static func readSmallWindows(window: UUID?) -> [Entry] {
+        settle()
+        let file = smallWindowsFile(window: window)
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        guard let shape = try? JSONDecoder().decode(Shape.self, from: data) else {
+            Store.quarantine(file)
+            return []
+        }
+        return shape.tabs
+    }
+
     /// A deleted space's, gone with it.
     /// In the queue with the writes: one still queued for the space lands
     /// before it, not after, over a space already gone.
