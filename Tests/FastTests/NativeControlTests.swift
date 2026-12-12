@@ -419,6 +419,46 @@ struct NativeControlTests {
         }
     }
 
+    @MainActor @Test func groupingAdoptsAnAgentsTabFirst() throws {
+        let previous = Store.settings.object(forKey: "agents.asking")
+        defer { Store.settings.set(previous, forKey: "agents.asking") }
+        try fixture { control, browser, session in
+            browser.prefs.agentsAsking = .bypass
+            let first = try #require(browser.active), agents = Tab(bench: true)
+            for (index, tab) in [first, agents].enumerated() {
+                tab.restore(url: URL(string: "https://example.test/agent-\(index)")!, title: "Agent page \(index)")
+                browser.prepare(tab)
+            }
+            browser.lay([first, agents])
+            let target = ["kind": "space", "id": browser.spaceID.uuidString]
+            let grouped = call(control, "apply", browser, session, ["action": "tabs.group", "target": target,
+                                                                   "arguments": ["tabs": [first.id.uuidString, agents.id.uuidString], "name": "Research"], "requestId": "agent-group"])
+            #expect(grouped["status"] as? String == "verified", "\(grouped["error"] ?? "")")
+            #expect(!agents.bench)
+            #expect(first.kept && agents.kept && first.nest === agents.nest)
+            #expect(agents.nest?.name == "Research")
+        }
+    }
+
+    @MainActor @Test func groupingStillRefusesAPrivateTab() throws {
+        let previous = Store.settings.object(forKey: "agents.asking")
+        defer { Store.settings.set(previous, forKey: "agents.asking") }
+        try fixture { control, browser, session in
+            browser.prefs.agentsAsking = .bypass
+            let first = try #require(browser.active), hidden = Tab(shy: true, bench: true)
+            for (index, tab) in [first, hidden].enumerated() {
+                tab.restore(url: URL(string: "https://example.test/shy-\(index)")!, title: "Shy page \(index)")
+                browser.prepare(tab)
+            }
+            browser.lay([first, hidden])
+            let target = ["kind": "space", "id": browser.spaceID.uuidString]
+            let grouped = call(control, "apply", browser, session, ["action": "tabs.group", "target": target,
+                                                                   "arguments": ["tabs": [first.id.uuidString, hidden.id.uuidString], "name": "Nope"], "requestId": "shy-group"])
+            #expect(grouped["code"] as? String == "invalid_arguments")
+            #expect(hidden.bench && !hidden.kept && !first.kept)
+        }
+    }
+
     @MainActor @Test func liveFoldersAreListedChangedUndoneAndStopOnlyAfterAYes() throws {
         let empties = Store.file("empty-folders.json"), data = try? Data(contentsOf: empties)
         let enabled = Store.settings.object(forKey: LiveFolderFeature.key)

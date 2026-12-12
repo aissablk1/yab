@@ -1028,9 +1028,12 @@ final class NativeControl {
             let tabs = try strings(arguments["tabs"]).map { try tab($0, browser: browser) }
             let ids = Set(tabs.map(\.id)), name = try nonempty(arguments["name"])
             guard ids.count == tabs.count, tabs.allSatisfy({ chosen in
-                browser.tabs.contains(where: { $0 === chosen }) && chosen.keepable && chosen.nest?.live == nil && chosen.nest?.today != true
+                browser.tabs.contains(where: { $0 === chosen }) && chosen.keepableOnceAdopted && chosen.nest?.live == nil && chosen.nest?.today != true
                     && (browser.partner(of: chosen).map { ids.contains($0.id) } ?? true)
             }) else { throw NativeFailure("invalid_arguments", "Choose ordinary website tabs, including both sides of each split") }
+            // An agent's tab named here is handed to you first, as Keep does
+            // (Folders.keep): grouping it is asking to keep it.
+            adoptAgentTabs(tabs, in: browser)
             groups[operation] = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, ($0.kept, $0.nest)) })
             let nest = Nest(name: name)
             browser.keepTabs(tabs, in: nest)
@@ -1041,9 +1044,10 @@ final class NativeControl {
             let tabs = try strings(arguments["tabs"]).map { try tab($0, browser: browser) }
             let ids = Set(tabs.map(\.id))
             guard ids.count == tabs.count, tabs.allSatisfy({ chosen in
-                browser.tabs.contains(where: { $0 === chosen }) && chosen.keepable && chosen.nest?.live == nil
+                browser.tabs.contains(where: { $0 === chosen }) && chosen.keepableOnceAdopted && chosen.nest?.live == nil
                     && (browser.partner(of: chosen).map { ids.contains($0.id) } ?? true)
             }) else { throw NativeFailure("invalid_arguments", "Choose ordinary website tabs in the current space, including both sides of each split") }
+            adoptAgentTabs(tabs, in: browser)
             guard tabs.contains(where: { $0.nest !== nest }) else { return }
             remember(operation, tabs: tabs, folders: [])
             // Move to Folder, as the column's tab menu does.
@@ -1598,5 +1602,25 @@ final class NativeControl {
     private func nonempty(_ value: NativeValue?) throws -> String {
         guard let name = string(value)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { throw NativeFailure("invalid_arguments", "Give a nonempty name") }
         return name
+    }
+}
+
+extension NativeControl {
+    /// The agents' tabs among `tabs`, handed to you as Keep hands them
+    /// (Folders.keep), so a folder can take them: an agent asked to group
+    /// the pages it opened for you is asking to keep them.
+    func adoptAgentTabs(_ tabs: [Tab], in browser: Browser) {
+        let agents = tabs.filter(\.bench)
+        guard !agents.isEmpty else { return }
+        for tab in agents { Folders.shared.keep(tab) }
+        browser.writeSession(now: true)
+    }
+}
+
+extension Tab {
+    /// Keepable, or an agent's page that becomes keepable once handed to
+    /// you: never a sealed task's, a pin, a private or a blank one.
+    var keepableOnceAdopted: Bool {
+        keepable || bench && pin == nil && !shy && !isBlank && !Agents.shared.sealed(self)
     }
 }
