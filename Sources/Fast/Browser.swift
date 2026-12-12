@@ -51,6 +51,9 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// extensions too, whose scripts run in them (Extensions.place).
     @ObservationIgnored var outside: [Tab] = [] {
         didSet {
+            // Written with the rows (writeSmallWindows), so a crash or a
+            // quit doesn't take the pages of the Small Windows with it.
+            rememberSession()
             refreshBackSources()
             if #available(macOS 15.4, *) { Extensions.all.forEach { $0.rowChanged() } }
         }
@@ -3311,6 +3314,10 @@ final class Browser: NSObject, ObservableObject, Relaying {
         if windowID == nil, !blank, !(prefs.usesSpaces && prefs.pinsEverySpace) { SharedPins.handBack(to: homeSpaceID) }
         var row = windowID == nil ? Startup.stage("session") { loadRow(spaceID) } : loadRow(spaceID)
         if showsShared(spaceID) { row = joinShared(row, along: [], fromShowing: false) }
+        // A page in a Small Window when the app stopped, not yet in any row.
+        let loose = smallWindowTabs().filter { tab in !row.tabs.contains { $0.id == tab.id } }
+        row.tabs += loose
+        if !loose.isEmpty { DispatchQueue.main.async { [weak self] in self?.writeSession(now: true) } }
         guard !row.tabs.isEmpty else {
             // Nothing to show: no tab, the field on the window's own ground.
             // A spare tab's web view, and with it WebKit's helper processes,
@@ -3683,6 +3690,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
 
     func writeSession(now: Bool = false) {
         if windowID == nil { writtenShape = rowShape }
+        writeSmallWindows(now: now)
         // One in from another space with you (a call, an agent at work in
         // it) is written in its own space's row, never this one's, where it
         // was found stuck after the call, in its home's folder (row 1149).
@@ -3806,6 +3814,34 @@ final class Browser: NSObject, ObservableObject, Relaying {
                              customMark: tab.customMark, folderMark: nest?.customMark, folderColor: nest?.color,
                              visits: tab.visits > 0 ? tab.visits : nil, id: id.uuidString, depth: tab.depth,
                              home: mail ? nil : tab.home?.absoluteString, homeTitle: mail || tab.home == nil ? nil : tab.homeTitle, engine: tab.engineKind.rawValue)
+    }
+
+    /// The pages on screen in this window's Small Windows, as their file
+    /// keeps them. Never a sign-in or a page's own popup (it has an
+    /// opener, a script or a size of its own and means nothing on its
+    /// own), nor a peek, which goes with the tab it was looked at from.
+    func writeSmallWindows(now: Bool) {
+        guard windowPurpose == .normal else { return }
+        let pages = LinkWindow.all.filter { $0.browser === self }.map(\.tab).filter { tab in
+            outside.contains { $0 === tab } && !tab.popup && tab.opener == nil && tab.scripted == nil
+        }
+        Session.writeSmallWindows(pages.compactMap { sessionEntry($0, id: $0.id) }, window: windowID, now: now)
+    }
+
+    /// The pages left in Small Windows when the app last stopped, back as
+    /// tabs of today at the end of the row, asleep, rather than as windows
+    /// over whatever app is in front at launch.
+    func smallWindowTabs() -> [Tab] {
+        guard windowPurpose == .normal else { return [] }
+        return Session.readSmallWindows(window: windowID).compactMap { entry in
+            guard let url = URL(string: entry.url), Session.writes(url) else { return nil }
+            let tab = Tab(id: Tab.returning(entry.id), configuration: Web.configuration(store: Spaces.store(for: spaceID)),
+                          engine: entry.restoredEngine)
+            prepare(tab)
+            tab.restore(url: url, title: entry.title)
+            if let seen = entry.seen { tab.touch(at: Date(timeIntervalSince1970: seen)) }
+            return tab
+        }
     }
 
     /// The row in a new order, or with a tab more, from Split.swift, which
