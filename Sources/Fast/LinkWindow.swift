@@ -73,6 +73,16 @@ final class LinkWindow: NSObject, NSWindowDelegate {
     private var moving = false
     private var moveEnd: DispatchWorkItem?
 
+    /// How many Small Windows stay open at once. Each holds a page and,
+    /// for a Chromium page, a window of its own in the page helper; a
+    /// hundred of them have been seen to stall the window server.
+    nonisolated static let most = 20
+
+    /// The oldest of `open` beyond `most`, oldest first.
+    nonisolated static func overflow<T>(_ open: [T], most: Int) -> [T] {
+        Array(open.prefix(max(0, open.count - max(0, most))))
+    }
+
     /// Open ones, oldest first, each until it is closed or kept.
     private static var open: [LinkWindow] = []
     static var all: [LinkWindow] { open }
@@ -216,6 +226,9 @@ final class LinkWindow: NSObject, NSWindowDelegate {
         let link = LinkWindow(tab: tab, browser: browser, from: origin(), home: home, size: frame?.size,
                               remembersFrame: remembersFrame, over: over)
         open.append(link)
+        // Past `most` on screen, the oldest goes into the tabs, as Open
+        // would put it, instead of one more window for the window server.
+        for old in overflow(open.filter { !$0.kept && $0 !== link }, most: most - 1) { old.keep() }
         guard let frame else { return link.settle() }
         if #available(macOS 15.4, *) { Extensions.all.forEach { $0.follow(link) } }
         if over { link.joinFullScreenSpace() }
