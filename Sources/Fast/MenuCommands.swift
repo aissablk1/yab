@@ -208,6 +208,8 @@ enum MenuCommands {
             symbol: "yab.folder.minus", opens: true, when: { hasTargets(.ungroupFolder, in: $0) }) {
             choose(.ungroupFolder, in: $0)
         }
+        add(.keepFolder, "Keep Folder…", ["keep folder", "pin folder"], symbol: "pin", opens: true,
+            when: { hasTargets(.keepFolder, in: $0) }) { choose(.keepFolder, in: $0) }
         add(.newLiveFolder, "New Live Folder…", ["create live folder", "new live folder"], symbol: "yab.folder.refresh",
             opens: true, when: { !$0.privateBrowsing }) { choose(.newLiveFolder, in: $0) }
         add(.keepSearchAsFolder, "Keep This Search as a Folder", ["keep search as folder"], symbol: "folder",

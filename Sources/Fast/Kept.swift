@@ -596,6 +596,12 @@ extension Browser {
         writeSession(now: true)
     }
 
+    /// Keep Folder, from a folder of today's menu: kept whole, at the end of
+    /// the kept, as dragging it above the line does.
+    func keepFolder(_ nest: Nest) {
+        keep(nest, at: tabs.filter(\.kept).count, in: nil)
+    }
+
     /// The row with a folder of today's dragged whole to before `tab` among
     /// today's (nil: after the last).
     func order(_ nest: Nest, before tab: Tab.ID?) -> [Tab] {

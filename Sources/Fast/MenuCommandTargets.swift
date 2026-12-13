@@ -50,6 +50,7 @@ extension MenuCommands {
         case .renameFolder, .customizeFolder: return !browser.privateBrowsing && browser.nests.contains { !$0.today }
         case .newFolderInside: return !browser.privateBrowsing && browser.nests.contains { !$0.today && $0.depth < Nest.deepest }
         case .ungroupFolder: return !browser.privateBrowsing && !browser.nests.isEmpty
+        case .keepFolder: return !browser.privateBrowsing && browser.nests.contains { $0.today && $0.parent == nil }
         case .moveFolder:
             guard !browser.privateBrowsing, let source = browser.folderHere else { return false }
             return source.parent != nil || browser.nests.contains { browser.canPut(source, in: $0) }
@@ -143,6 +144,11 @@ extension MenuCommands {
                     }
                 }
                 folderToggle(nest, id: id, name: name)
+                if nest.today, nest.parent == nil {
+                    add(.keepFolder, id, "Keep Folder \(name)", ["keep \(name)", "pin \(name)"], symbol: "pin") {
+                        $0.keepFolder(nest)
+                    }
+                }
                 add(.ungroupFolder, id, "Remove Folder \(name), Keep Tabs", ["ungroup \(name)"], symbol: "folder") {
                     LiveFolders.shared.removed(nest, in: $0)
                     $0.ungroup(nest)

@@ -569,6 +569,11 @@ struct NestMenu: View {
         }
         Divider()
         if nest.today {
+            // Above the line, as dragging it there does: the only way to
+            // keep it was a drag.
+            if nest.parent == nil {
+                Button("Keep Folder", mark: "pin") { browser.keepFolder(nest) }
+            }
             // A search's, among today's: taken apart, or closed as today's
             // tabs close, ⌘⇧T bringing them back.
             Button(n == 1 ? "Put Tab to Sleep" : "Put \(n) Tabs to Sleep", mark: "yab.sleepa") { browser.sleep(tabs, byHand: true) }
