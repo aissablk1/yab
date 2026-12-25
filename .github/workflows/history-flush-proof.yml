@@ -1,0 +1,38 @@
+# Fork only: runs one suite, first with flushAll() emptied (must fail), then with the fix.
+name: History flush proof
+on:
+  push:
+    branches: [ci/history-flush-proof]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: With the fix, the suites must pass
+        shell: bash -e -o pipefail {0}
+        run: swift test --filter 'HistoryFlushAtQuitTests|HistoryPersistenceTests|HistoryJournalTests' 2>&1 | tee with-fix.log
+      - name: Without the fix, the test must fail
+        shell: bash {0}
+        run: |
+          python3 - <<'PY'
+          p = "Sources/Fast/History.swift"
+          s = open(p).read()
+          a = "    static func flushAll() {\n"
+          assert s.count(a) == 1
+          open(p, "w").write(s.replace(a, a + "        return\n"))
+          PY
+          swift test --filter HistoryFlushAtQuitTests > without-fix.log 2>&1
+          code=$?
+          tail -40 without-fix.log
+          grep -q "aVisitMadeJustBeforeQuittingIsOnDisk.*recorded an issue" without-fix.log && [ $code -ne 0 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof-logs
+          path: "*.log"
+          retention-days: 14
