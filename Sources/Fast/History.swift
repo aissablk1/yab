@@ -1695,6 +1695,18 @@ final class History: ObservableObject {
         }
     }
 
+    /// On the way out: every history's waiting write made now and on disk
+    /// before this returns, rather than lost with the 1.5 seconds `save`
+    /// waits.
+    static func flushAll() {
+        for history in [shared] + Array(profiles.values) where history.pendingSave != nil {
+            history.pendingSave?.cancel()
+            history.pendingSave = nil
+            history.persist()
+        }
+        writes.sync {}
+    }
+
     /// Wait for the current snapshot to reach disk, including earlier writes.
     /// A write still scheduled is dropped: this one carries its rows, and
     /// left alone it would land over whatever another reader of the file
