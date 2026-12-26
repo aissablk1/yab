@@ -174,3 +174,94 @@ import Testing
         #expect(History(file: file(id)).title(of: page) == "Last page")
     }
 }
+
+/// A page load says which places it changed, and the write looks at those
+/// alone; any other change has every place compared.
+@MainActor struct HistoryTouchedTests {
+    private func folder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private func visit(_ key: String, title: String) -> Visit {
+        Visit(url: "https://" + key, key: key, title: title, count: 1, last: Date(timeIntervalSince1970: 1), typed: nil)
+    }
+
+    @Test func onlyTheTouchedPlacesAreLookedAt() throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("history.json")
+        let disk = HistoryDisk(base: file)
+        var places = ["a.example": visit("a.example", title: "A"), "b.example": visit("b.example", title: "B")]
+        disk.write(places)
+        places["a.example"]?.title = "A2"
+        places["b.example"]?.title = "B2"
+        disk.write(places, touched: ["a.example"])
+        var read = try #require(HistoryDisk.read(file))
+        #expect(read.visits["a.example"]?.title == "A2")
+        #expect(read.visits["b.example"]?.title == "B")
+        // Left out above, not lost: comparing every place finds it.
+        disk.write(places)
+        read = try #require(HistoryDisk.read(file))
+        #expect(read.visits["b.example"]?.title == "B2")
+    }
+
+    /// Every way a place changes, each followed by a page load before the
+    /// write: what the page load names must not hide the other change.
+    @Test func aPageLoadHidesNoOtherChange() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("history.json")
+        let history = History(file: file)
+        func url(_ text: String) -> URL { URL(string: "https://" + text)! }
+        let imported = Chromium.Place(url: url("imported.example/"), title: "Imported", count: 3, typed: 1, last: Date())
+        let exported = Chromium.Place(url: url("exported.example/"), title: "Exported", count: 3, typed: 1, last: Date())
+        var gone: [String: Visit] = [:]
+        let changes: [(String, () -> Void)] = [
+            ("record", { history.record(url("first.example/page"), title: "First") }),
+            ("retitle after a commit", { history.retitle(url("first.example/page"), title: "Second") }),
+            ("retitle", { history.retitle(url("first.example/page"), "Third") }),
+            ("typed", { history.typedIn(url("typed.example/")) }),
+            ("one place taken", { history.take(url("one.example/"), title: "One", count: 2, last: Date()) }),
+            ("imported", { history.take(History.gather([imported])) }),
+            ("from a file", { _ = history.add(History.gather([exported])) }),
+            ("synced", { history.adoptSynced([(url("synced.example/"), "Synced", Date(), false)]) }),
+            ("taken out", { gone = history.take(["one.example"]) }),
+            ("put back", { history.putBack(gone) }),
+            ("dropped by sync", { _ = history.dropSynced([("synced.example", Date().addingTimeInterval(60))]) }),
+            ("forgotten", { history.forget("typed.example") }),
+            ("forgotten since", { history.forget(since: Date().addingTimeInterval(-60)) }),
+        ]
+        await history.flush()
+        for (index, (name, change)) in changes.enumerated() {
+            change()
+            history.record(url("after.example/\(index)"), title: "After")
+            await history.flush()
+            #expect(History(file: file).places == history.places, "\(name)")
+        }
+    }
+
+    /// Folding a long journal is left for the next launch's first write.
+    @Test func quittingAppendsToALongJournalAndTheNextWriteFoldsIt() throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("history.json")
+        let first = HistoryDisk(base: file)
+        var places = ["a.example": visit("a.example", title: "A")]
+        first.write(places)
+        let whole = try Data(contentsOf: file)
+        places["long.example"] = visit("long.example", title: String(repeating: "x", count: HistoryDisk.minimumJournal))
+        first.write(places, touched: ["long.example"], folding: false)
+        #expect(try Data(contentsOf: file) == whole)
+
+        let read = try #require(HistoryDisk.read(file))
+        #expect(read.visits == places)
+        let next = HistoryDisk(base: file, journalBytes: read.journalBytes)
+        next.remember(read.visits)
+        places["a.example"]?.title = "A2"
+        next.write(places, touched: ["a.example"])
+        #expect(!FileManager.default.fileExists(atPath: file.appendingPathExtension("journal").path))
+        #expect(HistoryDisk.read(file)?.visits == places)
+    }
+}

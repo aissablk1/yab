@@ -186,6 +186,8 @@ final class History: ObservableObject {
     /// another browser, on the main thread at every page load.
     private var visits: [String: Visit] = [:] {
         didSet {
+            if let key = putting { touched?.insert(key) } else { touched = nil }
+            putting = nil
             recentCache = nil
             // Something forgotten goes from Frequent at once; what is added
             // waits for tomorrow's list (frequent()).
@@ -211,6 +213,19 @@ final class History: ObservableObject {
             if visits.count > 500 { scheduleIndex() }
         }
     }
+    /// The places changed since the last write, when only `put` changed any;
+    /// nil after any other change, and the writer compares them all.
+    private var touched: Set<String>?
+    /// The place `put` is changing, for `visits` to note.
+    private var putting: String?
+
+    /// One place added or changed: the write that follows needs no look at
+    /// the others.
+    private func put(_ visit: Visit, at key: String) {
+        putting = key
+        visits[key] = visit
+    }
+
     /// The last few places, for the History menu, made once per change: the
     /// menu bar is laid out again on every change to the window, a key
     /// typed into the address field included, and sorting the whole history
@@ -678,7 +693,7 @@ final class History: ObservableObject {
             home.count += 1
             home.last = Date()
             History.count(&home, in: space)
-            visits[root] = home
+            put(home, at: root)
             noteSpace(space, root)
         }
 
@@ -688,7 +703,7 @@ final class History: ObservableObject {
             seen.url = url.absoluteString
             if !title.isEmpty { seen.title = title }
             History.count(&seen, in: space)
-            visits[key] = seen
+            put(seen, at: key)
         } else {
             var fresh = Visit(
                 url: url.absoluteString,
@@ -698,7 +713,7 @@ final class History: ObservableObject {
                 last: Date()
             )
             History.count(&fresh, in: space)
-            visits[key] = fresh
+            put(fresh, at: key)
         }
         noteSpace(space, key)
         save()
@@ -725,7 +740,7 @@ final class History: ObservableObject {
         let key = History.key(for: url)
         guard !title.isEmpty, var seen = visits[key], seen.title != title else { return }
         seen.title = title
-        visits[key] = seen
+        put(seen, at: key)
         save()
     }
 
@@ -737,7 +752,7 @@ final class History: ObservableObject {
         guard !key.isEmpty else { return }
         var seen = visits[key] ?? Visit(url: url.absoluteString, key: key, title: "", count: 0, last: Date())
         seen.typed = (seen.typed ?? 0) + 1
-        visits[key] = seen
+        put(seen, at: key)
         save()
     }
 
@@ -923,7 +938,7 @@ final class History: ObservableObject {
         let key = History.key(for: url)
         guard !title.isEmpty, var seen = visits[key], seen.title != title else { return }
         seen.title = title
-        visits[key] = seen
+        put(seen, at: key)
         save()
     }
 
@@ -1691,14 +1706,16 @@ final class History: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
-    private func persist(then done: @escaping () -> Void = {}) {
+    private func persist(quitting: Bool = false, then done: @escaping () -> Void = {}) {
         guard let storage else { done(); return }
         let snapshot = visits
+        let changed = touched
+        touched = []
         let disk = disk ?? HistoryDisk(base: storage)
         self.disk = disk
         History.writes.async {
             defer { done() }
-            MainBudget.chunk("history.persist") { disk.write(snapshot) }
+            MainBudget.chunk("history.persist") { disk.write(snapshot, touched: changed, folding: !quitting) }
         }
     }
 
@@ -1722,7 +1739,7 @@ final class History: ObservableObject {
             guard let waiting = history.pendingSave else { continue }
             waiting.cancel()
             history.pendingSave = nil
-            history.persist()
+            history.persist(quitting: true)
         }
         // The queue is serial: once this has run, everything before it has.
         let last = DispatchWorkItem {}
@@ -1802,23 +1819,41 @@ final class HistoryDisk: @unchecked Sendable {
         written = visits.mapValues(\.hashValue)
     }
 
-    func write(_ snapshot: [String: Visit]) {
-        guard let written else { rewrite(snapshot); return }
-        if written.keys.contains(where: { snapshot[$0] == nil }) { rewrite(snapshot); return }
-        var changed: [Visit] = []
-        var hashes = written
-        for (key, visit) in snapshot {
-            let hash = visit.hashValue
-            if written[key] != hash { changed.append(visit); hashes[key] = hash }
-        }
+    /// `touched` names the only places that may have changed since the last
+    /// write; nil compares every place. A quit doesn't fold a long journal:
+    /// the first write of the next launch does.
+    func write(_ snapshot: [String: Visit], touched: Set<String>? = nil, folding: Bool = true) {
+        guard written != nil, let changed = changes(in: snapshot, touched: touched) else { rewrite(snapshot); return }
         guard !changed.isEmpty else { return }
-        guard var line = try? JSONEncoder().encode(changed) else { return }
+        // Not written, and not known to be: the next write is a whole one.
+        guard var line = try? JSONEncoder().encode(changed.map(\.visit)) else { written = nil; return }
         line.append(0x0A)
-        if journalBytes + line.count > max(baseBytes, Self.minimumJournal) || !append(line) {
+        if folding && journalBytes + line.count > max(baseBytes, Self.minimumJournal) || !append(line) {
             rewrite(snapshot); return
         }
         journalBytes += line.count
-        self.written = hashes
+        for (visit, hash) in changed { written?[visit.key] = hash }
+    }
+
+    /// The places the files don't hold as they are now; nil when one they
+    /// hold is gone, which only a whole write takes out.
+    private func changes(in snapshot: [String: Visit], touched: Set<String>?) -> [(visit: Visit, hash: Int)]? {
+        guard let written else { return nil }
+        var changed: [(visit: Visit, hash: Int)] = []
+        func compare(_ key: String, _ visit: Visit) {
+            let hash = visit.hashValue
+            if written[key] != hash { changed.append((visit, hash)) }
+        }
+        if let touched {
+            for key in touched {
+                guard let visit = snapshot[key] else { return nil }
+                compare(key, visit)
+            }
+        } else {
+            if written.keys.contains(where: { snapshot[$0] == nil }) { return nil }
+            for (key, visit) in snapshot { compare(key, visit) }
+        }
+        return changed
     }
 
     private func append(_ line: Data) -> Bool {
@@ -1838,7 +1873,7 @@ final class HistoryDisk: @unchecked Sendable {
     /// The whole file, then no journal: a journal left by a crash between
     /// the two only says again what the file says.
     private func rewrite(_ snapshot: [String: Visit]) {
-        guard let data = try? JSONEncoder().encode(Array(snapshot.values)) else { return }
+        guard let data = try? JSONEncoder().encode(Array(snapshot.values)) else { written = nil; return }
         try? FileManager.default.createDirectory(at: base.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard (try? data.write(to: base, options: .atomic)) != nil else { written = nil; return }
         try? FileManager.default.removeItem(at: journal)
