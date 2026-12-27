@@ -42,10 +42,10 @@ import WebKit
 // so, the way another browser does it, rather than every hidden tab at once. It
 // takes only what Chrome and DuckDuckGo take: never a tab seen in the last
 // ten minutes or heard in the last minute (Chrome's protection times,
-// DuckDuckGo's ten minutes), never a pin or a site kept awake, which both
-// leave alone whatever the memory; a site allowed to send notifications
-// goes late, and a kept row only when no other tab can go and it has been
-// left alone for an hour. When nothing older is left, nothing goes, and
+// DuckDuckGo's ten minutes), never a pin, a kept row or a site kept awake,
+// which both leave alone whatever the memory; a site allowed to send
+// notifications goes late. With `sleep.kept` on, a kept row left alone for an
+// hour goes when no other tab can. When nothing older is left, nothing goes, and
 // macOS swaps, as it does under Chrome. Memory short, "warning", puts
 // nothing down, as neither of them does: a Mac with 8 GB sits there all
 // day. macOS says the level once, as it comes, so while it is above normal
@@ -126,7 +126,9 @@ extension Browser {
     /// they quit, and macOS ended Yab instead. The row stays where it is and
     /// loads again when picked; a pin and a site kept awake still never go.
     static let lastOfAll = lastToGo.union(["kept"])
+    /// Only with `sleep.kept` on; off, a kept row never goes, as a pin.
     static let keptGrace: TimeInterval = 3600
+    static var sleepsKept: Bool { Store.settings.bool(forKey: "sleep.kept") }
 
     /// What keeps a tab awake by your own choice: put down by hand, or
     /// for being stuck, as any tab is.
@@ -291,6 +293,7 @@ extension Browser {
             return reason == nil || Self.lastToGo.contains(reason ?? "")
         }) { return one }
         // Last of all, a kept row left alone for an hour, the longest first.
+        guard Self.sleepsKept else { return nil }
         return able
             .filter { $0.kept && $0.idle(at: now) >= Self.keptGrace && awake(because: $0, waiving: Self.lastOfAll) == nil }
             .max { $0.idle(at: now) < $1.idle(at: now) }
