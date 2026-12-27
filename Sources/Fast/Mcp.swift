@@ -201,6 +201,18 @@ enum Wire {
 
     private static var woken = false
 
+    /// Set by a hidden yab that quit because nothing had used it for a
+    /// while, cleared as any yab starts. Nobody chose that quit, so the next
+    /// call opens it again; one a person quit stays closed.
+    static var leftAlone: Bool {
+        get { Store.settings.bool(forKey: "headless.leftAlone") }
+        set { newValue ? Store.settings.set(true, forKey: "headless.leftAlone") : Store.settings.removeObject(forKey: "headless.leftAlone") }
+    }
+
+    /// Whether a call may open yab: this process's first time, or again
+    /// after yab left on its own.
+    static func mayOpen(woken: Bool, leftAlone: Bool) -> Bool { !woken || leftAlone }
+
     /// What only asks about work already under way: with yab closed there
     /// is none, and opening a browser to say so would be silly.
     static let idle: Set = ["agents", "agent-wait", "agent-stop", "agent-steer", "agent-queue", "agent-detach", "agent-reply", "app-status", "app-quit", "app-serve"]
@@ -211,7 +223,7 @@ enum Wire {
 
     /// Nobody answering on the usual socket: open yab hidden, with no
     /// window and no Dock tile (Headless), and wait for it to listen. Once
-    /// per process, only for an installed app's own socket (a test world
+    /// per process and after each time it left on its own, only for an installed app's own socket (a test world
     /// is started by its test), only with agents let in, and only as long
     /// as it takes a browser to launch. Whether it is listening now.
     private static func wake(_ path: String) -> Bool {
@@ -228,7 +240,7 @@ enum Wire {
             }
             if running { return false }
         }
-        guard !woken else { return false }
+        guard mayOpen(woken: woken, leftAlone: leftAlone) else { return false }
         woken = true
         return launch(path, ["--headless"])
     }
@@ -268,7 +280,7 @@ enum Wire {
         if !allowed { return "Agents are off in Yab: run `\(AgentSetup.command) setup command`, or turn on Yab › Settings › Developers › “Let agents use Yab”." }
         return running
             ? "Yab is open, but agents are off: turn on Yab › Settings › Developers › “Let agents use Yab”."
-            : "Yab isn't running."
+            : woken ? "Yab was quit, and isn't opened again without the user: ask them to open Yab, then try again." : "Yab isn't running."
     }
 }
 

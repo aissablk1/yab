@@ -69,6 +69,7 @@ enum Headless {
     /// Before any window: an app with no Dock tile and no menu bar, that
     /// still has windows, the room's, and answers a click on its notices.
     static func launch() {
+        Wire.leftAlone = false
         guard on || atLogin else { return }
         NSApp.setActivationPolicy(.accessory)
         watch()
@@ -269,7 +270,7 @@ enum Headless {
         }
         if working { lastCall = Date(); return }
         guard !serving, Date().timeIntervalSince(lastCall) > patience else { return }
-        leave()
+        leave(alone: true)
     }
 
     private static var leaving = false
@@ -278,7 +279,7 @@ enum Headless {
     /// quit`): the socket first, so a caller arriving now finds yab gone
     /// and wakes a new one instead of talking to one on its way out; then
     /// the sign-ins that would go with the process, kept for the next.
-    static func leave() {
+    static func leave(alone: Bool = false) {
         guard hidden, !leaving else { return }
         leaving = true
         idle?.invalidate()
@@ -297,6 +298,7 @@ enum Headless {
                 if let browser = Links.browser, browser.prefs.bench { Bench.shared.start(for: browser) }
                 return
             }
+            if alone { Wire.leftAlone = true }
             NSApp.terminate(nil)
         }
     }

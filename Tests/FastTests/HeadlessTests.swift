@@ -17,6 +17,21 @@ final class HeadlessTests: XCTestCase {
         }
     }
 
+    /// GitHub #1337: a hidden yab leaves after half an hour alone, and the
+    /// same `yab mcp` can open it again; one a person quit stays closed.
+    func testAYabThatLeftOnItsOwnIsOpenedAgain() {
+        XCTAssertTrue(Wire.mayOpen(woken: false, leftAlone: false))
+        XCTAssertTrue(Wire.mayOpen(woken: true, leftAlone: true))
+        XCTAssertFalse(Wire.mayOpen(woken: true, leftAlone: false))
+    }
+
+    @MainActor func testStartingForgetsThatItLeftOnItsOwn() {
+        Wire.leftAlone = true
+        XCTAssertTrue(Wire.leftAlone)
+        Headless.launch()
+        XCTAssertFalse(Wire.leftAlone)
+    }
+
     func testNobodyIsSaidOnlyWhenAsked() {
         XCTAssertEqual(AgentCLI.person(["--no-person", "do it"]), "none")
         // A test run's stdin is no terminal: whoever ran it reads the answer.
