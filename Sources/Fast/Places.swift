@@ -751,7 +751,7 @@ extension Browser {
                 query.stock.jumps[key] = jump
             }
             return PlaceItem(id: "visit.\(key).\(Int(at.timeIntervalSince1970))", section: Browser.day(at), title: title,
-                             source: passage.flatMap { $0.isEmpty ? nil : "…\($0)…" } ?? "\(host) · \(at.englishFormatted(date: .omitted, time: .shortened))",
+                             source: passage.flatMap { $0.isEmpty ? nil : "…\($0)…" } ?? "\(host) · \(at.englishFormatted(date: .omitted, time: .shortened))" + (row["small"] as? Bool == true ? " · Small Window" : ""),
                              tile: .site(host), what: .visit(url: url, title: title, key: key, at: at, count: count))
         }
     }
