@@ -73,6 +73,21 @@ struct ExtensionTabsQueryTests {
         #expect(c.evaluateScript("JSON.stringify(results.b.map((t) => t.id))")?.toString() == "[2,4]")
     }
 
+    /// The question is put after the caller goes on: what it does to its
+    /// object by then changes nothing, for it or for who shares the answer.
+    @Test func theQuestionIsAsItWasWhenAsked() throws {
+        let c = try shim()
+        c.evaluateScript("""
+        const info = { active: true, url: ["https://a.test/*"] };
+        chrome.tabs.query(info);
+        info.active = false;
+        info.url.push("https://b.test/*");
+        chrome.tabs.query({ active: true, url: ["https://a.test/*"] });
+        """)
+        #expect(c.evaluateScript("JSON.stringify(asked.map((a) => a.spec))")?.toString()
+                == #"[{"active":true,"url":["https://a.test/*"]}]"#)
+    }
+
     @Test func aRefusalReachesItsCallersAndHoldsNobody() throws {
         let c = try shim()
         c.evaluateScript("chrome.tabs.query({}).catch((e) => { results.refused = e; });")
