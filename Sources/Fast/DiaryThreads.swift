@@ -29,6 +29,7 @@ extension Diary {
         let columns = Set(query("PRAGMA table_info(visits)", []).compactMap { $0[1] as? String })
         if !columns.contains("space") { exec("ALTER TABLE visits ADD COLUMN space TEXT") }
         if !columns.contains("quiet") { exec("ALTER TABLE visits ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0") }
+        if !columns.contains("small") { exec("ALTER TABLE visits ADD COLUMN small INTEGER NOT NULL DEFAULT 0") }
         if !columns.contains("thread") { exec("ALTER TABLE visits ADD COLUMN thread INTEGER") }
         exec("""
         CREATE INDEX IF NOT EXISTS visits_thread ON visits(thread);
@@ -383,7 +384,7 @@ extension Diary {
             var taken = Taken()
             var urls: [String] = []
             if self.db != nil {
-                let visits = self.query("SELECT id, key, at, space, quiet, thread FROM visits WHERE thread = ?", [id])
+                let visits = self.query("SELECT id, key, at, space, quiet, thread, small FROM visits WHERE thread = ?", [id])
                 taken.visits = visits.map(\.values)
                 taken.threads = self.query("SELECT id, day, space, start, end, topic, name, done, summary, named, hue FROM threads WHERE id = ?", [id]).map(\.values)
                 var counts: [String: Int] = [:]
