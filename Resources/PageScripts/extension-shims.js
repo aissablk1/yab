@@ -4663,6 +4663,25 @@
     };
     const tabsIn = (value) => Array.isArray(value) ? value.flatMap(tabsIn)
       : isTab(value) ? [value] : value && Array.isArray(value.tabs) ? value.tabs : [];
+    // The same question about tabs, asked again while it is being answered,
+    // waits and shares the next answer: a window of n tabs costs the app
+    // about n² for each one, on its main thread. An answer is only shared by
+    // calls made before its question was put, so none is older than its call.
+    const asking = new Map();
+    const askOnce = (key, ask) => {
+      const put = () => {
+        const running = ask(), one = { running, next: null };
+        asking.set(key, one);
+        const done = () => { if (asking.get(key) === one && !one.next) asking.delete(key); };
+        running.then(done, done);
+        return running;
+      };
+      const now = asking.get(key);
+      if (!now) return put();
+      if (!now.next) now.next = now.running.then(() => {}, () => {}).then(put);
+      // Each caller its own tabs: one may write on them.
+      return now.next.then((r) => JSON.parse(JSON.stringify(r)));
+    };
     const mendResult = (target, name) => {
       if (!target || typeof target[name] !== "function") return;
       const original = target[name].bind(target);
@@ -4675,10 +4694,9 @@
           args[0] = Object.assign({}, args[0]);
           delete args[0].groupId;
         }
-        const p = Promise.resolve(original(...args)).then(async (r) => {
-          await mend(tabsIn(r));
-          return inGroup === undefined || !Array.isArray(r) ? r : r.filter((t) => t.groupId === inGroup);
-        });
+        const ask = () => Promise.resolve(original(...args)).then(async (r) => { await mend(tabsIn(r)); return r; });
+        const p = (name === "query" ? askOnce(JSON.stringify(args), ask) : ask())
+          .then((r) => inGroup === undefined || !Array.isArray(r) ? r : r.filter((t) => t.groupId === inGroup));
         if (!callback) return p;
         p.then((r) => callback(r), (e) => withLastError(e, callback));
       });
