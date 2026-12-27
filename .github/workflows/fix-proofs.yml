@@ -17,10 +17,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { fix: tabs-query-shared, tests: ExtensionTabsQueryTests, also: Extension }
-          - { fix: history-keep-readable, tests: HistoryPersistenceTests, also: History }
-          - { fix: bookmark-close-folder, tests: AgentBookmarkTests, also: McpSnapshotTests|McpTools }
-          - { fix: run-screenshot-space, tests: McpToolsTests, also: McpSnapshotTests|McpRun }
+          - { fix: bookmark-close-folder-2, tests: AgentBookmarkTests, also: McpSnapshotTests|McpTools }
+          - { fix: kept-sleep-memory-out, tests: RecentTabsSleepTests, also: Sleep }
+          - { fix: history-small-window, tests: SmallWindowHistoryTests, also: DayThreads|Diary }
+          - { fix: small-windows-kept, tests: SmallWindow, also: LinkWindow }
+          - { fix: session-copies, tests: SessionCopiesTests, also: SessionCopies }
+          - { fix: hidden-yab-left-alone, tests: HeadlessTests, also: Headless }
     steps:
       - uses: actions/checkout@v6
         with:
