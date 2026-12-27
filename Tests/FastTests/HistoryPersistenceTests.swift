@@ -50,6 +50,21 @@ import Testing
         #expect(try #require(HistoryDisk.read(file)).visits.count == 2)
     }
 
+    /// Places brought back hide no other server of a site kept out of Frequent.
+    @Test func placesBroughtBackKeepWhatFrequentHides() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("history.json")
+        let other = Visit(url: "https://site.example:8443", key: "site.example:8443", title: "Other", count: 3, last: Date(timeIntervalSince1970: 1), typed: nil)
+        var list = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode([other])) as? [Any])
+        list.append(["url": 7])
+        try JSONSerialization.data(withJSONObject: list).write(to: file)
+        let history = History(file: file, hidden: ["site.example"])
+        #expect(history.title(of: URL(string: other.url)!) == "Other")
+        #expect(history.unfrequent == ["site.example"])
+    }
+
     @Test func olderFilesWithDuplicateKeysStillLoad() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
