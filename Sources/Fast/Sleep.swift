@@ -42,11 +42,10 @@ import WebKit
 // so, the way another browser does it, rather than every hidden tab at once. It
 // takes only what Chrome and DuckDuckGo take: never a tab seen in the last
 // ten minutes or heard in the last minute (Chrome's protection times,
-// DuckDuckGo's ten minutes), never a pin, a kept row or a site kept awake, which both
-// leave alone whatever the memory; a site allowed to send notifications
-// goes late. A kept row never goes either, unless `sleep.kept` is on: then
-// one left alone for an hour does, when no other tab can. When nothing older
-// is left, nothing goes, and
+// DuckDuckGo's ten minutes), never a pin, a kept row or a site kept awake,
+// which both leave alone whatever the memory; a site allowed to send
+// notifications goes late. With `sleep.kept` on, a kept row left alone for an
+// hour goes when no other tab can. When nothing older is left, nothing goes, and
 // macOS swaps, as it does under Chrome. Memory short, "warning", puts
 // nothing down, as neither of them does: a Mac with 8 GB sits there all
 // day. macOS says the level once, as it comes, so while it is above normal
