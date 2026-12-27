@@ -55,6 +55,18 @@ struct AgentBookmarkTests {
         #expect(close("…", ["Work"]).isEmpty)
     }
 
+    @Test func addingToACloseNameSavesNothingUntilItIsMeant() {
+        let folder = Bookmark.folder("My recipes (2026)", [])
+        withTree([folder]) { bookmarks in
+            let asked: [String: Any] = ["url": "https://example.com/cake", "folder": "Recipes"]
+            let refused = AgentBookmarks.add(asked, to: bookmarks)
+            #expect((refused["error"] as? String)?.contains(folder.id.uuidString) == true)
+            #expect(bookmarks.roots.map(\.title) == ["My recipes (2026)"])
+            #expect(AgentBookmarks.add(asked.merging(["new_folder": true]) { $1 }, to: bookmarks)["error"] == nil)
+            #expect(bookmarks.roots.count == 2)
+        }
+    }
+
     @Test func folderSelectionRejectsUnknownIdsAndAmbiguousNamesWithoutWriting() {
         let first = Bookmark.folder("Work", []), second = Bookmark.folder("Work", [])
         withTree([first, second]) { bookmarks in
