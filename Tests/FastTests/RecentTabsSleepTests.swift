@@ -106,6 +106,10 @@ struct RecentTabsSleepTests {
         // Today's tab first, however long the kept ones have waited.
         #expect(browser.relief(now: late)?.id == hidden[2].id)
         browser.passedOver = [hidden[2].id]
+        // Off, as it comes: never.
+        #expect(browser.relief(now: late) == nil)
+        Store.settings.set(true, forKey: "sleep.kept")
+        defer { Store.settings.removeObject(forKey: "sleep.kept") }
         #expect(browser.relief(now: early) == nil)
         let first = try #require(browser.relief(now: late))
         #expect(first.kept)
