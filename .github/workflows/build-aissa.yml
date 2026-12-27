@@ -1,0 +1,56 @@
+# Fork only: the checks of ci.yml for build/aissa, compared with the main
+# branch commit it starts from.
+name: Build aissa
+on:
+  push:
+    branches: [ci/build-aissa]
+permissions:
+  contents: read
+concurrency:
+  group: build-aissa
+  cancel-in-progress: true
+env:
+  YAB_SIGN_IDENTITY: "-"
+  BASE: 84433bc
+jobs:
+  tests:
+    name: Suites for the changed files
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/swift-parse-check --base "$BASE"
+      - name: New suites
+        shell: bash -e -o pipefail {0}
+        run: swift test --filter 'ExtensionTabsQueryTests|SessionCopiesTests|HistoryPersistenceTests|HistoryJournalTests|HistoryQuitTests|HistoryTouchedTests|McpToolsTests|McpSnapshotTests|AgentBookmarkTests|HeadlessTests|SessionWriteQueueTests' 2>&1 | tee new.log
+      - name: Suites for the changed files
+        if: always()
+        shell: bash -e -o pipefail {0}
+        run: |
+          filter="$(python3 scripts/runs/tests_for.py --root "$PWD" --since "$BASE")"
+          echo "suites: $filter"
+          case "$filter" in none|all|"") exit 0 ;; esac
+          swift test --filter "$filter" 2>&1 | tee focused.log
+          python3 scripts/runs/tests_for.py --verify-log focused.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-logs
+          path: "*.log"
+          retention-days: 14
+  build:
+    name: Design check and app build
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: ./design-check --base "$BASE"
+      - run: ./build.sh
+        if: always()
+      - run: codesign --verify --deep --strict "build/yab Dev.app"
