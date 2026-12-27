@@ -4694,6 +4694,12 @@
           args[0] = Object.assign({}, args[0]);
           delete args[0].groupId;
         }
+        // Put later than it was asked: as it was then, whatever the caller
+        // does to its object since.
+        if (name === "query" && args[0] && typeof args[0] === "object") {
+          args[0] = Object.assign({}, args[0]);
+          if (Array.isArray(args[0].url)) args[0].url = args[0].url.slice();
+        }
         const ask = () => Promise.resolve(original(...args)).then(async (r) => { await mend(tabsIn(r)); return r; });
         const p = (name === "query" ? askOnce(JSON.stringify(args), ask) : ask())
           .then((r) => inGroup === undefined || !Array.isArray(r) ? r : r.filter((t) => t.groupId === inGroup));
