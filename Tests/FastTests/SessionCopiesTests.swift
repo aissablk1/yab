@@ -53,4 +53,24 @@ struct SessionCopiesTests {
             #expect(copies(file).count == 2)
         }
     }
+
+    /// The writer itself keeps one before it writes over the file.
+    @Test func writingARowKeepsWhatItHeld() throws {
+        let window = UUID(), file = Store.file("session-window-\(window.uuidString).json")
+        let folder = SessionCopies.folder(for: file), name = file.deletingPathExtension().lastPathComponent
+        let mine = { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix(name + ".") } }
+        defer {
+            for entry in mine() { try? FileManager.default.removeItem(at: folder.appendingPathComponent(entry)) }
+            try? FileManager.default.removeItem(at: file)
+        }
+        func row(_ url: String) -> Session.Shape { Session.Shape(tabs: [Session.Entry(url: url, title: "")], active: 0) }
+        Session.write(now: true, window: window, whole: true, row("https://first.example/"))
+        Session.settle()
+        #expect(mine().isEmpty)
+        Session.write(now: true, window: window, whole: true, row("https://second.example/"))
+        Session.settle()
+        let copy = try #require(mine().first)
+        let kept = try JSONDecoder().decode(Session.Shape.self, from: Data(contentsOf: folder.appendingPathComponent(copy)))
+        #expect(kept.tabs.map { $0.url } == ["https://first.example/"])
+    }
 }
