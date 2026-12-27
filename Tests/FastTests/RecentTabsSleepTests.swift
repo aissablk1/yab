@@ -90,6 +90,34 @@ struct RecentTabsSleepTests {
         #expect(browser.relief(now: now + 24 * 3600) == nil)
     }
 
+    /// Kept rows go when memory is out and no other tab can, once left alone
+    /// an hour, the one left longest first. Each one opened from a folder
+    /// stayed loaded until Yab quit.
+    @MainActor @Test func aKeptRowGoesLastAndOnlyAfterAnHour() async throws {
+        let (browser, hidden, front, done) = try await world(3)
+        defer { done() }
+        visit([hidden[0]], then: front, in: browser)
+        hidden[0].kept = true
+        hidden[1].kept = true
+        defer { hidden[0].kept = false; hidden[1].kept = false }
+        browser.recent = []
+        hidden[1].touch(at: Date(timeIntervalSinceNow: -60))
+        let early = AwakeClock.now + 30 * 60, late = AwakeClock.now + 2 * 3600
+        // Today's tab first, however long the kept ones have waited.
+        #expect(browser.relief(now: late)?.id == hidden[2].id)
+        browser.passedOver = [hidden[2].id]
+        #expect(browser.relief(now: early) == nil)
+        let first = try #require(browser.relief(now: late))
+        #expect(first.kept)
+        browser.passedOver.insert(first.id)
+        let second = try #require(browser.relief(now: late))
+        #expect(second.kept && second.id != first.id)
+        #expect(first.idle(at: late) >= second.idle(at: late))
+        // And it may really be put down, not only chosen.
+        #expect(browser.awake(because: first, waiving: Browser.lastOfAll) == nil)
+        #expect(browser.awake(because: first) == "kept")
+    }
+
     /// #399: the half beside the tab in front is on screen for as long as
     /// the pair is. Its time unwatched was counted from when the pair came
     /// up, so a page read beside another for hours went to sleep within a

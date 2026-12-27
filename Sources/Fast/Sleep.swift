@@ -42,9 +42,10 @@ import WebKit
 // so, the way another browser does it, rather than every hidden tab at once. It
 // takes only what Chrome and DuckDuckGo take: never a tab seen in the last
 // ten minutes or heard in the last minute (Chrome's protection times,
-// DuckDuckGo's ten minutes), never a pin, a kept row or a site kept awake,
-// which both leave alone whatever the memory; a site allowed to send
-// notifications goes last. When nothing older is left, nothing goes, and
+// DuckDuckGo's ten minutes), never a pin or a site kept awake, which both
+// leave alone whatever the memory; a site allowed to send notifications
+// goes late, and a kept row only when no other tab can go and it has been
+// left alone for an hour. When nothing older is left, nothing goes, and
 // macOS swaps, as it does under Chrome. Memory short, "warning", puts
 // nothing down, as neither of them does: a Mac with 8 GB sits there all
 // day. macOS says the level once, as it comes, so while it is above normal
@@ -119,6 +120,13 @@ extension Browser {
     /// nothing once put down, but it is a page, not a pin; nor does an
     /// agent's tab, loaded again when its agent reads it.
     static let lastToGo: Set<String> = ["may send notifications", "a bench tab"]
+
+    /// With nothing else left to take, a kept row too: someone who keeps
+    /// hundreds of pages in folders had every one they opened loaded until
+    /// they quit, and macOS ended Yab instead. The row stays where it is and
+    /// loads again when picked; a pin and a site kept awake still never go.
+    static let lastOfAll = lastToGo.union(["kept"])
+    static let keptGrace: TimeInterval = 3600
 
     /// What keeps a tab awake by your own choice: put down by hand, or
     /// for being stuck, as any tab is.
@@ -224,7 +232,7 @@ extension Browser {
             return
         }
         relieving = true
-        sleep(heaviest, waiving: Self.lastToGo, urgent: true, reason: .memoryCritical) { [weak self] said in
+        sleep(heaviest, waiving: heaviest.kept ? Self.lastOfAll : Self.lastToGo, urgent: true, reason: .memoryCritical) { [weak self] said in
             guard let self else { return }
             // Holding a draft, say, or not answering: not asked again for a
             // couple of minutes.
@@ -278,10 +286,14 @@ extension Browser {
         if let site = heaviestOf(older.filter { Self.lastToGo.contains(awake(because: $0) ?? "") }) { return site }
         // Then, nothing else left, the tabs you were just on, the one left
         // longest ago first.
-        return used.reversed().lazy.compactMap { id in able.first { $0.id == id } }.first {
+        if let one = used.reversed().lazy.compactMap({ id in able.first { $0.id == id } }).first(where: {
             let reason = awake(because: $0)
             return reason == nil || Self.lastToGo.contains(reason ?? "")
-        }
+        }) { return one }
+        // Last of all, a kept row left alone for an hour, the longest first.
+        return able
+            .filter { $0.kept && $0.idle(at: now) >= Self.keptGrace && awake(because: $0, waiving: Self.lastOfAll) == nil }
+            .max { $0.idle(at: now) < $1.idle(at: now) }
     }
 
     /// Every tab that has gone long enough without being looked at, the one
