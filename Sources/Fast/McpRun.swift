@@ -120,8 +120,14 @@ enum McpRun {
             }
             let input = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
             let got = tool(name, input)
-            pictures += (got["content"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "image" }
-            let text = (got["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+            let shown = (got["content"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "image" }
+            let kept = shown.prefix(max(0, mostPictures - pictures.count))
+            pictures += kept
+            var text = (got["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+            // Any tool may answer with one: a file read, say.
+            if kept.count < shown.count {
+                text += (text.isEmpty ? "" : "\n") + "(picture left out: more than \(mostPictures) in one run)"
+            }
             let answer: [String: Any] = got["isError"] as? Bool == true ? ["error": text] : ["text": text]
             return (try? JSONSerialization.data(withJSONObject: answer)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         }
