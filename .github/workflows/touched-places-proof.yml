@@ -1,0 +1,72 @@
+# Fork only: the checks of ci.yml for perf/history-touched-places, compared with
+# the main branch commit it starts from, plus the whole suite (advisory).
+name: Touched places proof
+on:
+  push:
+    branches: [ci/touched-places-proof]
+permissions:
+  contents: read
+env:
+  YAB_SIGN_IDENTITY: "-"
+  BASE: dfe2de2
+jobs:
+  build:
+    name: Checks and app build
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/swift-parse-check --base "$BASE"
+      - run: ./design-check --base "$BASE"
+      - run: ./build.sh
+      - run: codesign --verify --deep --strict "build/yab Dev.app"
+  focused:
+    name: History suites and suites for the changed files
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: History suites
+        shell: bash -e -o pipefail {0}
+        run: |
+          swift test --filter 'HistoryPersistenceTests|HistoryJournalTests|HistoryQuitTests|HistoryTouchedTests' 2>&1 | tee history.log
+          grep -E 'Suite HistoryTouchedTests passed' history.log
+      - name: Suites for the changed files
+        if: always()
+        shell: bash -e -o pipefail {0}
+        run: |
+          filter="$(python3 scripts/runs/tests_for.py --root "$PWD" --since "$BASE")"
+          echo "suites: $filter"
+          case "$filter" in none|all|"") exit 0 ;; esac
+          swift test --filter "$filter" 2>&1 | tee focused.log
+          python3 scripts/runs/tests_for.py --verify-log focused.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: focused-logs
+          path: "*.log"
+          retention-days: 14
+  full:
+    name: Full suite (advisory)
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: All tests
+        timeout-minutes: 65
+        shell: bash -o pipefail {0}
+        run: swift test 2>&1 | tee full.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-log
+          path: full.log
+          retention-days: 14
