@@ -454,7 +454,8 @@ struct NativeControlTests {
             let target = ["kind": "space", "id": browser.spaceID.uuidString]
             let grouped = call(control, "apply", browser, session, ["action": "tabs.group", "target": target,
                                                                    "arguments": ["tabs": [first.id.uuidString, hidden.id.uuidString], "name": "Nope"], "requestId": "shy-group"])
-            #expect(grouped["code"] as? String == "invalid_arguments")
+            // Said not to be there: that one is open is not the agent's to know.
+            #expect(grouped["code"] as? String == "not_found")
             #expect(hidden.bench && !hidden.kept && !first.kept)
         }
     }
