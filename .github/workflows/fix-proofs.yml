@@ -1,0 +1,48 @@
+# Fork only: each fix alone on main: its new tests fail with main's sources
+# and pass with the fix, then the suites for its files run.
+name: Fix proofs
+on:
+  push:
+    branches: [ci/fix-proofs]
+permissions:
+  contents: read
+env:
+  BASE: 84433bc
+jobs:
+  proof:
+    name: ${{ matrix.fix }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { fix: tabs-query-shared, tests: ExtensionTabsQueryTests, also: Extension }
+          - { fix: history-keep-readable, tests: HistoryPersistenceTests, also: History }
+          - { fix: bookmark-close-folder, tests: AgentBookmarkTests, also: McpSnapshotTests|McpTools }
+          - { fix: run-screenshot-space, tests: McpToolsTests, also: McpSnapshotTests|McpRun }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: fix/${{ matrix.fix }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/swift-parse-check --base "$BASE"
+      - run: ./design-check --base "$BASE"
+      - name: With the fix
+        shell: bash -e -o pipefail {0}
+        run: swift test --filter '${{ matrix.tests }}|${{ matrix.also }}' 2>&1 | tee with.log
+      - name: The new tests against main (must fail)
+        if: always()
+        shell: bash {0}
+        run: |
+          git checkout -q "$BASE" -- Sources Resources
+          set -o pipefail
+          if swift test --filter '${{ matrix.tests }}' 2>&1 | tee without.log; then echo "::error::passes without the fix"; exit 1; fi
+          grep -E 'error:|recorded an issue|failed' without.log | head -20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.fix }}-logs
+          path: "*.log"
+          retention-days: 14
