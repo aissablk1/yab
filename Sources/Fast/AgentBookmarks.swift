@@ -47,6 +47,31 @@ enum AgentBookmarks {
         return id
     }
 
+    /// The folders a person may have meant by a name none has: every word of
+    /// one name is in the other, whatever the case, accents, a plural's s,
+    /// or a number in Roman numerals ("GTA 6" and "GTA VI (6) Leaks").
+    static func close(to name: String, in roots: [Bookmark]) -> [Bookmark] {
+        let wanted = words(name)
+        guard !wanted.isEmpty else { return [] }
+        return Bookmarks.folders(roots).map(\.node).filter {
+            let has = words($0.title)
+            return !has.isEmpty && (wanted.isSubset(of: has) || has.isSubset(of: wanted))
+        }
+    }
+
+    private static let roman = ["ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10"]
+    private static let small: Set = ["a", "an", "and", "my", "of", "the"]
+
+    private static func words(_ name: String) -> Set<String> {
+        let plain = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
+        let all = plain.split { !$0.isLetter && !$0.isNumber }.map { word -> String in
+            let word = String(word)
+            if let number = roman[word] { return number }
+            return word.count > 3 && word.hasSuffix("s") && !word.hasSuffix("ss") ? String(word.dropLast()) : word
+        }
+        return Set(all).subtracting(small)
+    }
+
     private static func webURL(_ raw: Any?) throws -> URL {
         guard let raw = raw as? String, let url = URL(string: raw), Bookmark.keepable(url),
               let host = url.host, !host.isEmpty else { throw Failure(message: "url needs an http(s) web address") }
@@ -135,7 +160,15 @@ enum AgentBookmarks {
                 else if !value.isEmpty {
                     let matches = Bookmarks.folders(bookmarks.roots).map(\.node).filter { $0.title.caseInsensitiveCompare(value) == .orderedSame }
                     guard matches.count <= 1 else { throw Failure(message: "Several folders have that name. Use the exact folder id from bookmarks.") }
-                    if let found = matches.first { parent = found.id } else { newFolder = value }
+                    if let found = matches.first { parent = found.id } else {
+                        let near = request["new_folder"] as? Bool == true ? [] : close(to: value, in: bookmarks.roots)
+                        guard near.isEmpty else {
+                            throw Failure(message: "No folder is named exactly \"\(value)\". Close: "
+                                + near.prefix(5).map { "\"\($0.title)\" (folder \($0.id.uuidString))" }.joined(separator: ", ")
+                                + ". Pass the id of the one the user meant, or new_folder: true to make \"\(value)\".")
+                        }
+                        newFolder = value
+                    }
                 }
             }
             if let id = bookmarks.id(for: url), let existing = find(id, in: bookmarks.roots) {
