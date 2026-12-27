@@ -512,7 +512,7 @@ extension Mcp {
         let space = (input["space"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let owner = input["owner"] as? String
         let found = tabs.filter { tab in
-            if !space.isEmpty, said(tab, "space").caseInsensitiveCompare(space) != .orderedSame { return false }
+            if !space.isEmpty, !([said(tab, "space")] + (tab["spaces"] as? [String] ?? [])).contains(where: { $0.caseInsensitiveCompare(space) == .orderedSame }) { return false }
             if let owner {
                 switch owner {
                 case "user", "yours": if whose(tab) != owner { return false }

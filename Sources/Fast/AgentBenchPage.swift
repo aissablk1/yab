@@ -983,6 +983,11 @@ extension Bench {
                 let space = grant?.selectedSpace(in: browser.spaces)
                     ?? (browser.tabs.contains { $0 === tab } ? browser.spaceID : browser.spaceHolding(tab.id))
                 row["space"] = browser.spaces.first { $0.id == space }?.name ?? ""
+                // A shared pin is in every space that shows it, for a filter
+                // by any of them; never said to an assistant of one space.
+                if tab.everywhere != nil, grant == nil || grant?.allSpaces == true {
+                    row["spaces"] = browser.spaces.filter { browser.showsShared($0.id) }.map(\.name)
+                }
             }
             return row
         }

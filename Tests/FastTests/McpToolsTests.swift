@@ -114,6 +114,17 @@ struct McpToolsTests {
         #expect(Mcp.tabList([], [:]) == "No tabs.")
     }
 
+    @Test func aSharedPinIsFoundByEverySpaceThatShowsIt() {
+        let rows: [[String: Any]] = [
+            ["id": "pin", "space": "Personal", "spaces": ["Personal", "Work"], "title": "Mail", "inEverySpace": true],
+            ["id": "own", "space": "Work", "title": "Plan"],
+            ["id": "else", "space": "Trips", "title": "Map"]
+        ]
+        for name in ["Personal", "work"] { #expect(Mcp.tabList(rows, ["space": name]).contains("pin ")) }
+        #expect(Mcp.tabList(rows, ["space": "Work"]).contains("own "))
+        #expect(!Mcp.tabList(rows, ["space": "Trips"]).contains("pin "))
+    }
+
     @Test func tabFiltersNarrowTheSameListBeforeTakingTheLimit() {
         let rows: [[String: Any]] = [
             ["id": "personal", "space": "Work Trips", "title": "Plan", "whose": "user", "active": true],
