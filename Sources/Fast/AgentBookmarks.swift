@@ -59,7 +59,11 @@ enum AgentBookmarks {
         }
     }
 
-    private static let roman = ["ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10"]
+    /// I to XXXIX, as a part, a volume or a season is numbered.
+    private static let roman: [String: String] = {
+        let ones = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix"]
+        return Dictionary(uniqueKeysWithValues: (1..<40).map { (String(repeating: "x", count: $0 / 10) + ones[$0 % 10], String($0)) })
+    }()
     private static let small: Set = ["a", "an", "and", "my", "of", "the"]
 
     private static func words(_ name: String) -> Set<String> {
@@ -151,6 +155,7 @@ enum AgentBookmarks {
         answer {
             let url = try webURL(request["url"])
             let name = (request["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let saved = bookmarks.id(for: url).flatMap { find($0, in: bookmarks.roots) }
             var parent: UUID?
             var newFolder: String?
             if let raw = request["folder"] {
@@ -161,7 +166,8 @@ enum AgentBookmarks {
                     let matches = Bookmarks.folders(bookmarks.roots).map(\.node).filter { $0.title.caseInsensitiveCompare(value) == .orderedSame }
                     guard matches.count <= 1 else { throw Failure(message: "Several folders have that name. Use the exact folder id from bookmarks.") }
                     if let found = matches.first { parent = found.id } else {
-                        let near = request["new_folder"] as? Bool == true ? [] : close(to: value, in: bookmarks.roots)
+                        // A page already saved makes no folder: its bookmark is the answer.
+                        let near = saved != nil || request["new_folder"] as? Bool == true ? [] : close(to: value, in: bookmarks.roots)
                         guard near.isEmpty else {
                             throw Failure(message: "No folder is named exactly \"\(value)\". Close: "
                                 + near.prefix(5).map { "\"\($0.title)\" (folder \($0.id.uuidString))" }.joined(separator: ", ")
@@ -171,9 +177,7 @@ enum AgentBookmarks {
                     }
                 }
             }
-            if let id = bookmarks.id(for: url), let existing = find(id, in: bookmarks.roots) {
-                return record(existing.node, parent: existing.parent, verb: "Already bookmarked")
-            }
+            if let saved { return record(saved.node, parent: saved.parent, verb: "Already bookmarked") }
             if let newFolder { parent = bookmarks.insert(.folder(newFolder, []), into: nil).id }
             let made = bookmarks.insert(.site(name, url), into: parent)
             return record(made, parent: parent, verb: "Bookmarked")
