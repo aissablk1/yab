@@ -115,6 +115,30 @@ struct DeviceMode: Equatable {
         Preset(name: "iPad Air", width: 820, height: 1180, userAgent: nil),
         Preset(name: "iPad Pro 13″", width: 1032, height: 1376, userAgent: nil),
     ]
+
+    /// What an agent may ask for: a preset by its name, ignoring case and
+    /// the inch mark, or a size, "390x844". Nil when it is neither.
+    static func asked(_ words: String) -> DeviceMode? {
+        func plain(_ name: String) -> String {
+            name.lowercased().replacingOccurrences(of: "″", with: "").replacingOccurrences(of: "\"", with: "")
+                .trimmingCharacters(in: .whitespaces)
+        }
+        if let preset = presets.first(where: { plain($0.name) == plain(words) }) {
+            return DeviceMode(name: preset.name, width: preset.width, height: preset.height, userAgent: preset.userAgent)
+        }
+        let sides = plain(words).split(whereSeparator: { $0 == "x" || $0 == "×" })
+            .map { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard sides.count == 2, let width = sides[0], let height = sides[1],
+              askable.contains(width), askable.contains(height) else { return nil }
+        return DeviceMode(name: responsive, width: CGFloat(width), height: CGFloat(height))
+    }
+
+    /// The sides an agent may ask for: a watch to a large screen.
+    static let askable = 200...2560
+
+    /// What `asked` takes, for the agent that asked for something else.
+    static let asking = "device is one of \(presets.map(\.name).joined(separator: ", ")), or a size from "
+        + "\(askable.lowerBound)x\(askable.lowerBound) to \(askable.upperBound)x\(askable.upperBound), such as 390x844"
 }
 
 /// An edge of the device a hand can pull, Chrome's: the right one, the

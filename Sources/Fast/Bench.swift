@@ -2591,6 +2591,9 @@ final class Bench {
             if Bench.mailLeaves(url, session: request["session"] as? String, browser: browser, answer: answer) { return }
             // "shy": in a private tab. Test runs only.
             let shy = Store.testing && request["shy"] as? Bool == true
+            // "device": laid out as a phone or a tablet (DeviceMode.asked).
+            let device = (request["device"] as? String).flatMap(DeviceMode.asked)
+            if request["device"] != nil, device == nil { answer(["error": DeviceMode.asking]); return }
             func open(in space: UUID?, note: String?) {
                 guard allowed() else { answer(["error": "This task's permission expired."]); return }
                 // `open` never borrows a user's tab, even for the exact URL.
@@ -2601,6 +2604,7 @@ final class Bench {
                    let tab = leftover(url, space: space, session: session, in: browser) {
                     tab.agent = session
                     tab.settled = nil
+                    if tab.device != device { tab.setDevice(device, remember: false) }
                     tab.go(to: url)
                     Agents.shared.wentElsewhere(session)
                     house(tab)
@@ -2609,7 +2613,7 @@ final class Bench {
                     answer(out)
                     return
                 }
-                let tab = browser.benchOpen(url, space: space, shy: shy)
+                let tab = browser.benchOpen(url, space: space, shy: shy, device: device)
                 tab.agent = request["session"] as? String ?? Agents.script
                 browser.keepAgentPagesFew(opened: tab)
                 // "task": the session a task asked for in words, in this
@@ -10037,13 +10041,34 @@ final class Bench {
             // producer follows the owned view's attachment to this window.
             page.webKit?.seenOffscreen = true
             window.contentView?.addSubview(page)
+            fit(page, to: tab.device)
         } else if page.window?.identifier == Bench.roomID, let web = page.webKit, !web.seenOffscreen {
             let window = web.window
             web.removeFromSuperview()
             web.seenOffscreen = true
             window?.contentView?.addSubview(web)
         }
+        if page.window?.identifier == Bench.roomID, page.frame.size != roomSize(for: tab.device, in: page.window) {
+            fit(page, to: tab.device)
+        }
         if page.webKit?.seenOffscreen == true || page.window?.identifier == Bench.roomID { worked(tab) }
+    }
+
+    private func roomSize(for device: DeviceMode?, in window: NSWindow?) -> CGSize {
+        device.map { CGSize(width: $0.width, height: $0.height) } ?? window?.contentView?.bounds.size ?? .zero
+    }
+
+    /// A page in the room at its device's own size, drawn at that size: the
+    /// stage draws a device smaller where its room is, and the room has no
+    /// one to draw it for. Without one it fills the room.
+    private func fit(_ page: any PageHandle, to device: DeviceMode?) {
+        page.autoresizingMask = device == nil ? [.width, .height] : []
+        page.frame = NSRect(origin: .zero, size: roomSize(for: device, in: page.window))
+        if let web = page.webKit {
+            if let scale = DeviceStage.scale(of: web), scale != 1 { DeviceStage.scale(web, 1) }
+        } else if let chromium = page as? ChromiumPage {
+            chromium.emulate(device, scale: 1)
+        }
     }
 
     /// A page seen where it is, in a window on no screen (Headless.linger),
