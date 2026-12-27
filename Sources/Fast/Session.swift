@@ -626,6 +626,7 @@ enum Session {
         let put = { MainBudget.chunk("session.write") {
             defer { landed(file) }
             guard let data = try? JSONEncoder().encode(written) else { return }
+            SessionCopies.keep(file)
             guard (try? FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true
             )) != nil, (try? data.write(to: file, options: .atomic)) != nil else { return ended(file, shape, saved: false) }
