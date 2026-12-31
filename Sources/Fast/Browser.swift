@@ -5748,7 +5748,7 @@ final class Browser: NSObject, ObservableObject, Relaying {
     /// A page for the bench: at the end of the row, behind whatever you are
     /// looking at, and marked as not yours.
     @discardableResult
-    func benchOpen(_ url: URL, space: UUID? = nil, shy: Bool = false) -> Tab {
+    func benchOpen(_ url: URL, space: UUID? = nil, shy: Bool = false, device: DeviceMode? = nil) -> Tab {
         let url = Browser.page(url)
         // The test-only browserWindow route may select a private window.
         // Its lifetime purpose wins over the default argument, before a
@@ -5759,6 +5759,11 @@ final class Browser: NSObject, ObservableObject, Relaying {
                         ?? Web.configuration(store: Spaces.store(for: space ?? spaceID)))
         prepare(tab)
         tab.assistantSpace = space ?? spaceID
+        // Before it loads, so the first request already carries its user agent.
+        if let device {
+            _ = tab.page
+            tab.setDevice(device, remember: false)
+        }
         tabs.append(tab)
         tab.go(to: url)
         return tab

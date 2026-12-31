@@ -139,7 +139,8 @@ extension Browser {
             // it out of them.
             let space = self.tabs.contains { $0 === tab } ? self.spaceID
                 : self.parked.first { $0.value.tabs.contains { $0 === tab } }?.key ?? self.spaceID
-            Diary.shared.visit(url, title: tab.title, tab: tab.id, space: space, quiet: tab.agent != nil || tab.guest != nil)
+            Diary.shared.visit(url, title: tab.title, tab: tab.id, space: space, quiet: tab.agent != nil || tab.guest != nil,
+                                small: LinkWindow.all.contains { $0.tab === tab })
             // Somewhere made in the app, a new page that never loaded one.
             QuickActions.shared.noticed(url, title: tab.title)
             // Nothing of what is on the page, its words, its picture,

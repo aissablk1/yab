@@ -269,8 +269,9 @@ final class Diary: @unchecked Sendable {
     }
 
     /// A page landed in a tab, in a space. `quiet`: an agent's at work in
-    /// it, a visit for History but never for your day's threads.
-    func visit(_ url: URL, title: String, tab: UUID, space: UUID? = nil, quiet: Bool = false) {
+    /// it, a visit for History but never for your day's threads. `small`: in
+    /// a Small Window, kept so it can be told apart from a tab's.
+    func visit(_ url: URL, title: String, tab: UUID, space: UUID? = nil, quiet: Bool = false, small: Bool = false) {
         let now = Date()
         guard url.scheme == "http" || url.scheme == "https", !Diary.isSignIn(url) else { return }
         queue.async {
@@ -293,7 +294,7 @@ final class Diary: @unchecked Sendable {
                 return
             }
             let id = self.write(url, title: title, at: now, count: 1)
-            self.run("UPDATE visits SET space = ?, quiet = ? WHERE id = ?", [space?.uuidString ?? "", quiet ? 1 : 0, id])
+            self.run("UPDATE visits SET space = ?, quiet = ?, small = ? WHERE id = ?", [space?.uuidString ?? "", quiet ? 1 : 0, small ? 1 : 0, id])
             self.lasts[tab] = Last(visit: id, key: key, at: now)
             self.threadSoon()
         }
@@ -470,7 +471,7 @@ final class Diary: @unchecked Sendable {
             if self.db != nil {
                 for key in keys {
                     taken.pages += self.query("SELECT key, url, title, host, count, last, read FROM pages WHERE key = ?", [key]).map(\.values)
-                    taken.visits += self.query("SELECT id, key, at, space, quiet, thread FROM visits WHERE key = ?", [key]).map(\.values)
+                    taken.visits += self.query("SELECT id, key, at, space, quiet, thread, small FROM visits WHERE key = ?", [key]).map(\.values)
                     taken.acts += self.query("SELECT key, at, kind, words FROM acts WHERE key = ?", [key]).map(\.values)
                     taken.looks += self.query("SELECT key, image FROM looks WHERE key = ?", [key]).map(\.values)
                     taken.words += self.query("SELECT key, kind, title, body FROM words WHERE key = ?", [key]).map(\.values)
@@ -504,7 +505,7 @@ final class Diary: @unchecked Sendable {
                 self.run("INSERT OR IGNORE INTO threads(id, day, space, start, end, topic, name, done, summary, named, hue) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", args(row))
             }
             for row in taken.visits {
-                self.run("INSERT OR IGNORE INTO visits(id, key, at, space, quiet, thread) VALUES(?, ?, ?, ?, COALESCE(?, 0), ?)", args(row))
+                self.run("INSERT OR IGNORE INTO visits(id, key, at, space, quiet, thread, small) VALUES(?, ?, ?, ?, COALESCE(?, 0), ?, COALESCE(?, 0))", args(row))
             }
             for row in taken.acts {
                 guard self.int("SELECT 1 FROM acts WHERE key = ? AND at = ? AND kind = ?", [row[0] ?? NSNull(), row[1] ?? NSNull(), row[2] ?? NSNull()]) == nil else { continue }
@@ -618,7 +619,7 @@ final class Diary: @unchecked Sendable {
             if let from { scope += " AND v.at >= ?"; args.append(from) }
             if let host { scope += " AND p.host = ?"; args.append(host) }
             let rows = self.query("""
-            SELECT v.key, MAX(v.at), COUNT(*), p.url, p.title, p.host
+            SELECT v.key, MAX(v.at), COUNT(*), p.url, p.title, p.host, MIN(v.small)
             FROM visits v JOIN pages p ON p.key = v.key
             WHERE v.at < ?\(scope)
             GROUP BY v.key, date(v.at, 'unixepoch', 'localtime')
@@ -675,6 +676,8 @@ final class Diary: @unchecked Sendable {
             "url": row[3] as? String ?? "",
             "title": row[4] as? String ?? "",
             "host": row[5] as? String ?? "",
+            // Only when each of that day's visits was in a Small Window.
+            "small": (row[6] as? Int64 ?? 0) == 1,
             "shot": Diary.link(key),
         ]
     }

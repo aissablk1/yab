@@ -630,9 +630,12 @@ final class History: ObservableObject {
 
     convenience init() { self.init(file: History.file) }
 
-    init(file: URL) {
+    /// `hidden`: the sites kept out of Frequent, for a test's own file.
+    init(file: URL, hidden: Set<String>? = nil) {
         storage = file
+        if let hidden { unfrequent = hidden }
         load()
+        if salvaged { save() }
         if pendingPortKeys {
             pendingPortKeys = false
             save()
@@ -1588,8 +1591,8 @@ final class History: ObservableObject {
             Store.quarantine(storage)
             disk = HistoryDisk(base: storage)
             visits = left
-            _ = History.keyPorts(&visits)
-            if !visits.isEmpty { pendingPortKeys = true }
+            if History.keyPorts(&visits) { pendingPortKeys = true }
+            salvaged = !visits.isEmpty
             return
         }
         var loaded = read.visits
@@ -1603,6 +1606,10 @@ final class History: ObservableObject {
 
     /// The files under `storage`, written on `writes` only.
     private var disk: HistoryDisk?
+
+    /// Set when `load` brought places back from a file that didn't decode,
+    /// to write them down.
+    private var salvaged = false
 
     /// Set when `load` gave places their ports, to write them down once.
     private var pendingPortKeys = false

@@ -43,6 +43,12 @@ extension McpToolsTests {
         let many = McpRun.run("for (let i = 0; i < 6; i++) tab('t1').screenshot();", tool: shot)
         #expect(many["isError"] as? Bool == true)
         #expect(kinds(many).filter { $0 == "image" }.count == 5)
+        // From any tool, not only screenshot; the script is told.
+        let files = McpRun.run("let said; for (let i = 0; i < 6; i++) said = __tool('files_read', {id: 'a.png'}); return said;") { _, _ in
+            ["content": [["type": "image", "data": "AA==", "mimeType": "image/png"], ["type": "text", "text": "a.png"]], "isError": false]
+        }
+        #expect(kinds(files).filter { $0 == "image" }.count == 5)
+        #expect(Self.words(files).contains("a.png\n(picture left out: more than 5 in one run)"))
         // None left over for the next run.
         #expect(kinds(McpRun.run("return 1", tool: shot)) == ["text"])
     }

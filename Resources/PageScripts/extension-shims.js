@@ -4663,24 +4663,24 @@
     };
     const tabsIn = (value) => Array.isArray(value) ? value.flatMap(tabsIn)
       : isTab(value) ? [value] : value && Array.isArray(value.tabs) ? value.tabs : [];
-    // The same question about tabs, asked again while it is being answered,
-    // waits and shares the next answer: a window of n tabs costs the app
-    // about n² for each one, on its main thread. An answer is only shared by
-    // calls made before its question was put, so none is older than its call.
+    // The same question about tabs, asked many times, is put once: a window
+    // of n tabs costs the app about n² for each one, on its main thread. It
+    // is put when the calls of this turn are all in, and never while the one
+    // before it is still being answered. Only calls made before it was put
+    // share its answer, so none is older than its call.
     const asking = new Map();
     const askOnce = (key, ask) => {
-      const put = () => {
-        const running = ask(), one = { running, next: null };
-        asking.set(key, one);
-        const done = () => { if (asking.get(key) === one && !one.next) asking.delete(key); };
+      const now = asking.get(key) || { running: null, next: null };
+      asking.set(key, now);
+      // Each caller its own tabs: one may write on them.
+      if (now.next) return now.next.then((r) => JSON.parse(JSON.stringify(r)));
+      return now.next = Promise.resolve(now.running).then(() => {}, () => {}).then(() => {
+        const running = now.running = ask();
+        now.next = null;
+        const done = () => { if (now.running === running && !now.next) asking.delete(key); };
         running.then(done, done);
         return running;
-      };
-      const now = asking.get(key);
-      if (!now) return put();
-      if (!now.next) now.next = now.running.then(() => {}, () => {}).then(put);
-      // Each caller its own tabs: one may write on them.
-      return now.next.then((r) => JSON.parse(JSON.stringify(r)));
+      });
     };
     const mendResult = (target, name) => {
       if (!target || typeof target[name] !== "function") return;
@@ -4693,6 +4693,12 @@
           inGroup = args[0].groupId;
           args[0] = Object.assign({}, args[0]);
           delete args[0].groupId;
+        }
+        // Put later than it was asked: as it was then, whatever the caller
+        // does to its object since.
+        if (name === "query" && args[0] && typeof args[0] === "object") {
+          args[0] = Object.assign({}, args[0]);
+          if (Array.isArray(args[0].url)) args[0].url = args[0].url.slice();
         }
         const ask = () => Promise.resolve(original(...args)).then(async (r) => { await mend(tabsIn(r)); return r; });
         const p = (name === "query" ? askOnce(JSON.stringify(args), ask) : ask())

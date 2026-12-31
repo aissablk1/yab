@@ -77,8 +77,11 @@ extension Mcp {
         McpTool("open", .change("Open Page", outside: true),
                 "Open a web page (URL) in an agent tab in Yab, signed in to the user's sites. Never reuses a user tab, even when its URL or domain matches. A disposable tab left by a finished agent may be reused. Never in front of the user: show puts it there when they asked to see it. To work in a user tab they explicitly named, use that tab's id instead. Waits for it to load and returns its id and an interactive snapshot. With urls, opens them all at once and returns each tab's id and title: open only as many as you will read next, and close each once read. With space, the tab is signed in where that space of the user's is (see spaces); without, where the user is signed in to the site, the space on screen first.",
                 ["url": ["type": "string"], "urls": ["type": "array", "items": ["type": "string"]],
-                  "space": ["type": "string", "description": "A space's name, as `spaces` lists it"]],
+                  "space": ["type": "string", "description": "A space's name, as `spaces` lists it"],
+                  "device": ["type": "string", "description": "Lay the page out as a phone or tablet: \(DeviceMode.presets.map(\.name).joined(separator: ", ")), or a size such as 390x844"]],
                 phone: true) { name, input, id in
+            let device = input["device"] as? String
+            if let device, DeviceMode.asked(device) == nil { return text(DeviceMode.asking, error: true) }
             let urls = (input["urls"] as? [String] ?? []) + [input["url"] as? String].compactMap { $0 }.filter { !$0.isEmpty }
             guard !urls.isEmpty else { return text("open needs a url, or urls", error: true) }
             for url in urls { if let refused = carrying(url) { return refused } }
@@ -96,6 +99,7 @@ extension Mcp {
                 if cancelled { break }
                 var request: [String: Any] = ["do": "open", "url": url]
                 if let space, !space.isEmpty { request["space"] = space }
+                if let device { request["device"] = device }
                 var got = patient(request)
                 if let error = got["error"] as? String {
                     if error.hasPrefix("no space") || error.hasPrefix("status:") || error.hasPrefix("The user stopped") {

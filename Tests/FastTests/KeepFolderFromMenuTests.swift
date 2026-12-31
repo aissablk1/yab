@@ -15,7 +15,11 @@ struct KeepFolderFromMenuTests {
         b.folderBook.refresh()
         #expect(w.an.today && w.seo.today && w.comp.today)
         let keptBefore = b.tabs.filter(\.kept)
-        // Also a command in the command field, for the outer folder only.
+        // Also a command in the command field, with every menu command on,
+        // for the outer folder only.
+        let before = b.prefs.menuCommands
+        b.prefs.menuCommands = true
+        defer { b.prefs.menuCommands = before }
         let offered = MenuCommands.targets(in: b).filter { $0.operation == .keepFolder }
         #expect(offered.count == 1)
 
